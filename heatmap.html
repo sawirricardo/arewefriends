@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>👥</text></svg>">
+<title>Are We Friends? — Mutual Follows Heatmap</title>
+<meta name="description" content="Heatmap showing shared followees between tracked accounts — who has the most overlap?">
+<meta name="author" content="Ricardo Sawir">
+<meta property="og:title" content="Are We Friends? — Mutual Follows Heatmap">
+<meta property="og:description" content="Heatmap showing shared followees between tracked accounts.">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Outfit:wght@300;400;600;800&display=swap');
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: #06060e; color: #e0dfe8; font-family: 'Outfit', sans-serif; overflow: hidden; height: 100vh; width: 100vw; }
+  body::before { content: ''; position: fixed; inset: 0; background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E"); pointer-events: none; z-index: 9999; opacity: 0.5; }
+  .header { position: fixed; top: 0; left: 0; right: 0; padding: 28px 36px; z-index: 100; display: flex; justify-content: space-between; align-items: flex-start; pointer-events: none; background: linear-gradient(to bottom, rgba(6,6,14,0.9) 0%, transparent 100%); }
+  .header h1 { font-weight: 800; font-size: 22px; letter-spacing: -0.5px; color: #fff; line-height: 1; }
+  .header h1 span { background: linear-gradient(135deg, #7c6aff, #ff6a9f); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+  .header .subtitle { font-family: 'Space Mono', monospace; font-size: 11px; color: #706f82; margin-top: 6px; letter-spacing: 0.5px; }
+  .nav { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 200; pointer-events: auto; display: flex; gap: 2px; background: rgba(12,12,24,0.85); backdrop-filter: blur(12px); border: 1px solid rgba(255,255,255,0.06); border-radius: 14px; padding: 4px; }
+  .nav a { font-family: 'Space Mono', monospace; font-size: 10px; color: #706f82; text-decoration: none; padding: 8px 14px; border-radius: 10px; transition: all 0.2s; white-space: nowrap; letter-spacing: 0.3px; }
+  .nav a:hover { color: #e0dfe8; background: rgba(255,255,255,0.04); }
+  .nav a.active { color: #fff; background: rgba(124,106,255,0.2); }
+  .tooltip { position: fixed; pointer-events: none; z-index: 300; background: rgba(12,12,24,0.95); backdrop-filter: blur(12px); border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; padding: 12px 16px; opacity: 0; transition: opacity 0.15s; font-family: 'Space Mono', monospace; font-size: 11px; box-shadow: 0 8px 32px rgba(0,0,0,0.5); }
+  .tooltip.visible { opacity: 1; }
+  .tooltip strong { color: #fff; font-weight: 600; font-family: 'Outfit', sans-serif; font-size: 14px; }
+  .tooltip .detail { color: #706f82; margin-top: 4px; }
+  #heatmap-container { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; z-index: 1; }
+  canvas { cursor: crosshair; }
+  .loading { position: fixed; inset: 0; background: #06060e; z-index: 10000; display: flex; flex-direction: column; align-items: center; justify-content: center; transition: opacity 0.6s ease; }
+  .loading.fade-out { opacity: 0; pointer-events: none; }
+  .loading-text { font-family: 'Space Mono', monospace; font-size: 13px; color: #706f82; letter-spacing: 2px; text-transform: uppercase; }
+  .loading-spinner { width: 32px; height: 32px; border: 2px solid rgba(124,106,255,0.15); border-top-color: #7c6aff; border-radius: 50%; animation: spin 0.8s linear infinite; margin-bottom: 16px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+
+<div class="loading" id="loading"><div class="loading-spinner"></div><div class="loading-text">Computing overlaps</div></div>
+
+<div class="header">
+  <div>
+    <h1>Are We <span>Friends</span>?</h1>
+    <div class="subtitle">Mutual follows heatmap &middot; by <a href="https://x.com/RicardoSawir" target="_blank" rel="noopener" style="color:#706f82;text-decoration:none;border-bottom:1px solid rgba(255,255,255,0.15);transition:color 0.2s" onmouseover="this.style.color='#7c6aff'" onmouseout="this.style.color='#706f82'">Ricardo Sawir</a></div>
+  </div>
+</div>
+
+<div id="heatmap-container"><canvas id="canvas"></canvas></div>
+<div class="tooltip" id="tooltip"><strong id="tt-title"></strong><div class="detail" id="tt-detail"></div></div>
+
+<nav class="nav">
+  <a href="index.html">Network</a>
+  <a href="heatmap.html" class="active">Heatmap</a>
+  <a href="chord.html">Chord</a>
+  <a href="rankings.html">Rankings</a>
+  <a href="venn.html">Venn</a>
+  <a href="clusters.html">Clusters</a>
+  <a href="bubbles.html">Bubbles</a>
+</nav>
+
+<script>
+async function init() {
+  const resp = await fetch('followers.csv');
+  const text = await resp.text();
+  const lines = text.trim().split('\n').slice(1);
+
+  // Build: hub -> Set of followees
+  const hubFollowees = new Map();
+  for (const line of lines) {
+    const [name, follower] = line.split(',');
+    if (!name || !follower) continue;
+    if (!hubFollowees.has(follower)) hubFollowees.set(follower, new Set());
+    hubFollowees.get(follower).add(name);
+  }
+
+  const hubs = [...hubFollowees.keys()].sort();
+  const n = hubs.length;
+
+  // Compute overlap matrix
+  const matrix = [];
+  let maxVal = 0;
+  for (let i = 0; i < n; i++) {
+    matrix[i] = [];
+    const setA = hubFollowees.get(hubs[i]);
+    for (let j = 0; j < n; j++) {
+      if (i === j) { matrix[i][j] = setA.size; continue; }
+      const setB = hubFollowees.get(hubs[j]);
+      let count = 0;
+      for (const v of setA) { if (setB.has(v)) count++; }
+      matrix[i][j] = count;
+      if (count > maxVal) maxVal = count;
+    }
+  }
+
+  // Render
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  const dpr = window.devicePixelRatio || 1;
+
+  const labelWidth = 130;
+  const cellSize = Math.min(Math.floor((Math.min(window.innerWidth, window.innerHeight) - 180) / n), 36);
+  const gridSize = cellSize * n;
+  const totalW = labelWidth + gridSize + 20;
+  const totalH = labelWidth + gridSize + 20;
+
+  canvas.width = totalW * dpr;
+  canvas.height = totalH * dpr;
+  canvas.style.width = totalW + 'px';
+  canvas.style.height = totalH + 'px';
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  const ox = labelWidth;
+  const oy = labelWidth;
+
+  function colorForValue(v) {
+    const t = v / maxVal;
+    const r = Math.round(12 + t * 112);
+    const g = Math.round(12 + t * 82);
+    const b = Math.round(24 + t * 231);
+    return `rgb(${r},${g},${b})`;
+  }
+
+  function draw(hoverI, hoverJ) {
+    ctx.clearRect(0, 0, totalW, totalH);
+
+    // Cells
+    for (let i = 0; i < n; i++) {
+      for (let j = 0; j < n; j++) {
+        const x = ox + j * cellSize;
+        const y = oy + i * cellSize;
+        const v = matrix[i][j];
+        const isDiag = i === j;
+
+        if (isDiag) {
+          ctx.fillStyle = 'rgba(255,255,255,0.03)';
+        } else {
+          ctx.fillStyle = colorForValue(v);
+        }
+
+        const dimmed = (hoverI !== -1) && (i !== hoverI && j !== hoverJ);
+        if (dimmed) ctx.globalAlpha = 0.2;
+
+        ctx.fillRect(x + 0.5, y + 0.5, cellSize - 1, cellSize - 1);
+        ctx.globalAlpha = 1;
+
+        // Number in cell
+        if (cellSize >= 24 && !isDiag) {
+          ctx.font = `600 ${Math.min(cellSize * 0.38, 12)}px 'Space Mono', monospace`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          const t = v / maxVal;
+          ctx.fillStyle = t > 0.5 ? '#fff' : 'rgba(255,255,255,0.4)';
+          if (dimmed) ctx.globalAlpha = 0.2;
+          ctx.fillText(v, x + cellSize / 2, y + cellSize / 2);
+          ctx.globalAlpha = 1;
+        }
+      }
+    }
+
+    // Row labels (left)
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    for (let i = 0; i < n; i++) {
+      const highlighted = hoverI === i;
+      ctx.font = `${highlighted ? 700 : 400} 10px 'Space Mono', monospace`;
+      ctx.fillStyle = highlighted ? '#fff' : '#706f82';
+      ctx.fillText(hubs[i], ox - 8, oy + i * cellSize + cellSize / 2);
+    }
+
+    // Column labels (top, rotated)
+    ctx.save();
+    for (let j = 0; j < n; j++) {
+      const highlighted = hoverJ === j;
+      ctx.font = `${highlighted ? 700 : 400} 10px 'Space Mono', monospace`;
+      ctx.fillStyle = highlighted ? '#fff' : '#706f82';
+      ctx.save();
+      ctx.translate(ox + j * cellSize + cellSize / 2, oy - 8);
+      ctx.rotate(-Math.PI / 3);
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(hubs[j], 0, 0);
+      ctx.restore();
+    }
+    ctx.restore();
+
+    // Hover highlight borders
+    if (hoverI !== -1 && hoverJ !== -1) {
+      ctx.strokeStyle = 'rgba(124,106,255,0.6)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(ox + hoverJ * cellSize, oy + hoverI * cellSize, cellSize, cellSize);
+    }
+  }
+
+  let currentI = -1, currentJ = -1;
+  draw(-1, -1);
+
+  const tooltip = document.getElementById('tooltip');
+  canvas.addEventListener('mousemove', (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+    const j = Math.floor((mx - ox) / cellSize);
+    const i = Math.floor((my - oy) / cellSize);
+
+    if (i >= 0 && i < n && j >= 0 && j < n && i !== j) {
+      if (i !== currentI || j !== currentJ) {
+        currentI = i; currentJ = j;
+        draw(i, j);
+      }
+      document.getElementById('tt-title').textContent = `${hubs[i]} & ${hubs[j]}`;
+      document.getElementById('tt-detail').textContent = `${matrix[i][j]} shared followees`;
+      tooltip.style.left = (e.clientX + 16) + 'px';
+      tooltip.style.top = (e.clientY + 16) + 'px';
+      tooltip.classList.add('visible');
+    } else {
+      if (currentI !== -1) { currentI = -1; currentJ = -1; draw(-1, -1); }
+      tooltip.classList.remove('visible');
+    }
+  });
+
+  canvas.addEventListener('mouseleave', () => {
+    currentI = -1; currentJ = -1;
+    draw(-1, -1);
+    tooltip.classList.remove('visible');
+  });
+
+  document.getElementById('loading').classList.add('fade-out');
+}
+init();
+</script>
+</body>
+</html>

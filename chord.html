@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>👥</text></svg>">
+<title>Are We Friends? — Chord Diagram</title>
+<meta name="description" content="Chord diagram showing connection strength between tracked accounts based on shared followees.">
+<meta name="author" content="Ricardo Sawir">
+<meta property="og:title" content="Are We Friends? — Chord Diagram">
+<meta property="og:description" content="Chord diagram showing connection strength between tracked accounts.">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Outfit:wght@300;400;600;800&display=swap');
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: #06060e; color: #e0dfe8; font-family: 'Outfit', sans-serif; overflow: hidden; height: 100vh; width: 100vw; }
+  body::before { content: ''; position: fixed; inset: 0; background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E"); pointer-events: none; z-index: 9999; opacity: 0.5; }
+  .header { position: fixed; top: 0; left: 0; right: 0; padding: 28px 36px; z-index: 100; display: flex; justify-content: space-between; align-items: flex-start; pointer-events: none; background: linear-gradient(to bottom, rgba(6,6,14,0.9) 0%, transparent 100%); }
+  .header h1 { font-weight: 800; font-size: 22px; letter-spacing: -0.5px; color: #fff; line-height: 1; }
+  .header h1 span { background: linear-gradient(135deg, #7c6aff, #ff6a9f); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+  .header .subtitle { font-family: 'Space Mono', monospace; font-size: 11px; color: #706f82; margin-top: 6px; letter-spacing: 0.5px; }
+  .nav { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 200; pointer-events: auto; display: flex; gap: 2px; background: rgba(12,12,24,0.85); backdrop-filter: blur(12px); border: 1px solid rgba(255,255,255,0.06); border-radius: 14px; padding: 4px; }
+  .nav a { font-family: 'Space Mono', monospace; font-size: 10px; color: #706f82; text-decoration: none; padding: 8px 14px; border-radius: 10px; transition: all 0.2s; white-space: nowrap; letter-spacing: 0.3px; }
+  .nav a:hover { color: #e0dfe8; background: rgba(255,255,255,0.04); }
+  .nav a.active { color: #fff; background: rgba(124,106,255,0.2); }
+  .tooltip { position: fixed; pointer-events: none; z-index: 300; background: rgba(12,12,24,0.95); backdrop-filter: blur(12px); border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; padding: 12px 16px; opacity: 0; transition: opacity 0.15s; font-family: 'Space Mono', monospace; font-size: 11px; box-shadow: 0 8px 32px rgba(0,0,0,0.5); }
+  .tooltip.visible { opacity: 1; }
+  .tooltip strong { color: #fff; font-weight: 600; font-family: 'Outfit', sans-serif; font-size: 14px; }
+  .tooltip .detail { color: #706f82; margin-top: 4px; }
+  #chart-container { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; z-index: 1; }
+  canvas { cursor: default; }
+  .loading { position: fixed; inset: 0; background: #06060e; z-index: 10000; display: flex; flex-direction: column; align-items: center; justify-content: center; transition: opacity 0.6s ease; }
+  .loading.fade-out { opacity: 0; pointer-events: none; }
+  .loading-text { font-family: 'Space Mono', monospace; font-size: 13px; color: #706f82; letter-spacing: 2px; text-transform: uppercase; }
+  .loading-spinner { width: 32px; height: 32px; border: 2px solid rgba(124,106,255,0.15); border-top-color: #7c6aff; border-radius: 50%; animation: spin 0.8s linear infinite; margin-bottom: 16px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+
+<div class="loading" id="loading"><div class="loading-spinner"></div><div class="loading-text">Building chords</div></div>
+
+<div class="header">
+  <div>
+    <h1>Are We <span>Friends</span>?</h1>
+    <div class="subtitle">Chord diagram &middot; by <a href="https://x.com/RicardoSawir" target="_blank" rel="noopener" style="color:#706f82;text-decoration:none;border-bottom:1px solid rgba(255,255,255,0.15);transition:color 0.2s" onmouseover="this.style.color='#7c6aff'" onmouseout="this.style.color='#706f82'">Ricardo Sawir</a></div>
+  </div>
+</div>
+
+<div id="chart-container"><canvas id="canvas"></canvas></div>
+<div class="tooltip" id="tooltip"><strong id="tt-title"></strong><div class="detail" id="tt-detail"></div></div>
+
+<nav class="nav">
+  <a href="index.html">Network</a>
+  <a href="heatmap.html">Heatmap</a>
+  <a href="chord.html" class="active">Chord</a>
+  <a href="rankings.html">Rankings</a>
+  <a href="venn.html">Venn</a>
+  <a href="clusters.html">Clusters</a>
+  <a href="bubbles.html">Bubbles</a>
+</nav>
+
+<script>
+const COLORS = [
+  '#7c6aff','#ff6a9f','#6affb8','#ffb86a','#6ac4ff',
+  '#ff6af0','#b8ff6a','#6affee','#ff6a6a','#c46aff',
+  '#6aff6a','#ffee6a','#6a8cff','#ff8c6a','#6affc4',
+  '#ff6ac4','#eeff6a','#6a6aff','#ff6aee','#8cff6a',
+  '#ffb8ee','#6ab8ff'
+];
+
+async function init() {
+  const resp = await fetch('followers.csv');
+  const text = await resp.text();
+  const lines = text.trim().split('\n').slice(1);
+
+  const hubFollowees = new Map();
+  for (const line of lines) {
+    const [name, follower] = line.split(',');
+    if (!name || !follower) continue;
+    if (!hubFollowees.has(follower)) hubFollowees.set(follower, new Set());
+    hubFollowees.get(follower).add(name);
+  }
+
+  const hubs = [...hubFollowees.keys()].sort();
+  const n = hubs.length;
+
+  // Overlap matrix
+  const matrix = [];
+  let maxVal = 0;
+  for (let i = 0; i < n; i++) {
+    matrix[i] = [];
+    const setA = hubFollowees.get(hubs[i]);
+    for (let j = 0; j < n; j++) {
+      if (i === j) { matrix[i][j] = 0; continue; }
+      const setB = hubFollowees.get(hubs[j]);
+      let count = 0;
+      for (const v of setA) { if (setB.has(v)) count++; }
+      matrix[i][j] = count;
+      if (count > maxVal) maxVal = count;
+    }
+  }
+
+  // Row totals for arc sizes
+  const totals = hubs.map((_, i) => matrix[i].reduce((s, v) => s + v, 0));
+  const grandTotal = totals.reduce((s, v) => s + v, 0);
+
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  const dpr = window.devicePixelRatio || 1;
+  const size = Math.min(window.innerWidth, window.innerHeight) - 80;
+  canvas.width = size * dpr;
+  canvas.height = size * dpr;
+  canvas.style.width = size + 'px';
+  canvas.style.height = size + 'px';
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  const cx = size / 2;
+  const cy = size / 2;
+  const outerR = size / 2 - 80;
+  const innerR = outerR - 14;
+  const gap = 0.02; // gap between arcs in radians
+
+  // Compute arc positions
+  const totalGap = gap * n;
+  const available = Math.PI * 2 - totalGap;
+  const arcs = [];
+  let angle = -Math.PI / 2;
+  for (let i = 0; i < n; i++) {
+    const sweep = (totals[i] / grandTotal) * available;
+    arcs.push({ start: angle, end: angle + sweep, mid: angle + sweep / 2 });
+    angle += sweep + gap;
+  }
+
+  // Build chord data
+  const chords = [];
+  // Track angle offsets within each arc for ribbon positioning
+  for (let i = 0; i < n; i++) {
+    for (let j = i + 1; j < n; j++) {
+      if (matrix[i][j] === 0) continue;
+      chords.push({ i, j, value: matrix[i][j] });
+    }
+  }
+
+  function draw(hoverIdx) {
+    ctx.clearRect(0, 0, size, size);
+
+    // Draw chords (ribbons as simple bezier curves)
+    for (const chord of chords) {
+      const dimmed = hoverIdx !== -1 && chord.i !== hoverIdx && chord.j !== hoverIdx;
+      const highlighted = hoverIdx !== -1 && (chord.i === hoverIdx || chord.j === hoverIdx);
+      const t = chord.value / maxVal;
+
+      const a1 = arcs[chord.i].mid;
+      const a2 = arcs[chord.j].mid;
+      const x1 = cx + Math.cos(a1) * innerR;
+      const y1 = cy + Math.sin(a1) * innerR;
+      const x2 = cx + Math.cos(a2) * innerR;
+      const y2 = cy + Math.sin(a2) * innerR;
+
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.quadraticCurveTo(cx, cy, x2, y2);
+
+      const color = COLORS[chord.i % COLORS.length];
+      ctx.strokeStyle = dimmed ? 'rgba(255,255,255,0.02)' : color;
+      ctx.globalAlpha = dimmed ? 0.1 : highlighted ? 0.5 + t * 0.5 : 0.08 + t * 0.2;
+      ctx.lineWidth = highlighted ? 1 + t * 6 : 0.5 + t * 3;
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+
+    // Draw arcs
+    for (let i = 0; i < n; i++) {
+      const dimmed = hoverIdx !== -1 && i !== hoverIdx;
+      ctx.beginPath();
+      ctx.arc(cx, cy, outerR, arcs[i].start, arcs[i].end);
+      ctx.arc(cx, cy, innerR, arcs[i].end, arcs[i].start, true);
+      ctx.closePath();
+      ctx.fillStyle = COLORS[i % COLORS.length];
+      ctx.globalAlpha = dimmed ? 0.15 : 1;
+      ctx.fill();
+      ctx.globalAlpha = 1;
+
+      // Labels
+      const labelAngle = arcs[i].mid;
+      const labelR = outerR + 16;
+      const lx = cx + Math.cos(labelAngle) * labelR;
+      const ly = cy + Math.sin(labelAngle) * labelR;
+      ctx.save();
+      ctx.translate(lx, ly);
+      const rot = labelAngle + (labelAngle > Math.PI / 2 && labelAngle < Math.PI * 1.5 ? Math.PI : 0);
+      ctx.rotate(rot);
+      ctx.font = `${dimmed ? 400 : 700} 10px 'Space Mono', monospace`;
+      ctx.fillStyle = dimmed ? 'rgba(255,255,255,0.2)' : '#e0dfe8';
+      ctx.textAlign = (labelAngle > Math.PI / 2 && labelAngle < Math.PI * 1.5) ? 'right' : 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(hubs[i], 0, 0);
+      ctx.restore();
+    }
+  }
+
+  draw(-1);
+
+  // Hover detection
+  const tooltip = document.getElementById('tooltip');
+  canvas.addEventListener('mousemove', (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left - cx;
+    const my = e.clientY - rect.top - cy;
+    const dist = Math.sqrt(mx * mx + my * my);
+    let angle = Math.atan2(my, mx);
+    if (angle < -Math.PI / 2) angle += Math.PI * 2;
+
+    let found = -1;
+    if (dist > innerR - 20 && dist < outerR + 30) {
+      for (let i = 0; i < n; i++) {
+        let s = arcs[i].start, en = arcs[i].end;
+        if (angle >= s && angle <= en) { found = i; break; }
+      }
+    }
+
+    if (found !== -1) {
+      draw(found);
+      const totalShared = matrix[found].reduce((s, v) => s + v, 0);
+      document.getElementById('tt-title').textContent = hubs[found];
+      document.getElementById('tt-detail').textContent = `${hubFollowees.get(hubs[found]).size} followees, ${totalShared} shared connections`;
+      tooltip.style.left = (e.clientX + 16) + 'px';
+      tooltip.style.top = (e.clientY + 16) + 'px';
+      tooltip.classList.add('visible');
+      canvas.style.cursor = 'pointer';
+    } else {
+      draw(-1);
+      tooltip.classList.remove('visible');
+      canvas.style.cursor = 'default';
+    }
+  });
+
+  canvas.addEventListener('mouseleave', () => { draw(-1); tooltip.classList.remove('visible'); });
+  document.getElementById('loading').classList.add('fade-out');
+}
+init();
+</script>
+</body>
+</html>

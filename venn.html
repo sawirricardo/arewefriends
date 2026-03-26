@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>👥</text></svg>">
+<title>Are We Friends? — Overlap Explorer</title>
+<meta name="description" content="Explore shared and exclusive followees between tracked accounts with an interactive Venn comparison.">
+<meta name="author" content="Ricardo Sawir">
+<meta property="og:title" content="Are We Friends? — Overlap Explorer">
+<meta property="og:description" content="Explore shared and exclusive followees between tracked accounts.">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Outfit:wght@300;400;600;800&display=swap');
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: #06060e; color: #e0dfe8; font-family: 'Outfit', sans-serif; height: 100vh; width: 100vw; overflow: hidden; }
+  body::before { content: ''; position: fixed; inset: 0; background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E"); pointer-events: none; z-index: 9999; opacity: 0.5; }
+  .header { position: fixed; top: 0; left: 0; right: 0; padding: 28px 36px; z-index: 100; display: flex; justify-content: space-between; align-items: flex-start; pointer-events: none; background: linear-gradient(to bottom, rgba(6,6,14,0.9) 0%, transparent 100%); }
+  .header h1 { font-weight: 800; font-size: 22px; letter-spacing: -0.5px; color: #fff; line-height: 1; }
+  .header h1 span { background: linear-gradient(135deg, #7c6aff, #ff6a9f); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+  .header .subtitle { font-family: 'Space Mono', monospace; font-size: 11px; color: #706f82; margin-top: 6px; letter-spacing: 0.5px; }
+  .nav { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 200; pointer-events: auto; display: flex; gap: 2px; background: rgba(12,12,24,0.85); backdrop-filter: blur(12px); border: 1px solid rgba(255,255,255,0.06); border-radius: 14px; padding: 4px; }
+  .nav a { font-family: 'Space Mono', monospace; font-size: 10px; color: #706f82; text-decoration: none; padding: 8px 14px; border-radius: 10px; transition: all 0.2s; white-space: nowrap; letter-spacing: 0.3px; }
+  .nav a:hover { color: #e0dfe8; background: rgba(255,255,255,0.04); }
+  .nav a.active { color: #fff; background: rgba(124,106,255,0.2); }
+
+  .picker {
+    position: fixed;
+    top: 80px;
+    left: 36px;
+    z-index: 150;
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    max-width: 600px;
+    pointer-events: auto;
+  }
+  .pick-btn {
+    font-family: 'Space Mono', monospace;
+    font-size: 10px;
+    color: #706f82;
+    background: rgba(12,12,24,0.7);
+    border: 1px solid rgba(255,255,255,0.06);
+    border-radius: 8px;
+    padding: 6px 12px;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  .pick-btn:hover { color: #e0dfe8; border-color: rgba(255,255,255,0.15); }
+  .pick-btn.selected { color: #fff; border-color: currentColor; }
+
+  .venn-area {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    z-index: 1;
+  }
+  .venn-visual {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .venn-lists {
+    width: 320px;
+    padding: 90px 24px 80px 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(124,106,255,0.3) transparent;
+  }
+  .list-section {
+    margin-bottom: 20px;
+  }
+  .list-title {
+    font-family: 'Space Mono', monospace;
+    font-size: 10px;
+    color: #706f82;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    margin-bottom: 8px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .list-title .count {
+    background: rgba(255,255,255,0.06);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-size: 9px;
+  }
+  .list-item {
+    font-family: 'Space Mono', monospace;
+    font-size: 11px;
+    color: #a0a0b8;
+    padding: 3px 0;
+  }
+  .empty-state {
+    font-family: 'Space Mono', monospace;
+    font-size: 12px;
+    color: #504f62;
+    text-align: center;
+    margin-top: 200px;
+  }
+
+  .loading { position: fixed; inset: 0; background: #06060e; z-index: 10000; display: flex; flex-direction: column; align-items: center; justify-content: center; transition: opacity 0.6s ease; }
+  .loading.fade-out { opacity: 0; pointer-events: none; }
+  .loading-text { font-family: 'Space Mono', monospace; font-size: 13px; color: #706f82; letter-spacing: 2px; text-transform: uppercase; }
+  .loading-spinner { width: 32px; height: 32px; border: 2px solid rgba(124,106,255,0.15); border-top-color: #7c6aff; border-radius: 50%; animation: spin 0.8s linear infinite; margin-bottom: 16px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+
+<div class="loading" id="loading"><div class="loading-spinner"></div><div class="loading-text">Loading data</div></div>
+
+<div class="header">
+  <div>
+    <h1>Are We <span>Friends</span>?</h1>
+    <div class="subtitle">Overlap explorer &middot; by <a href="https://x.com/RicardoSawir" target="_blank" rel="noopener" style="color:#706f82;text-decoration:none;border-bottom:1px solid rgba(255,255,255,0.15);transition:color 0.2s" onmouseover="this.style.color='#7c6aff'" onmouseout="this.style.color='#706f82'">Ricardo Sawir</a></div>
+  </div>
+</div>
+
+<div class="picker" id="picker"></div>
+
+<div class="venn-area">
+  <div class="venn-visual"><canvas id="canvas"></canvas></div>
+  <div class="venn-lists" id="lists"><div class="empty-state">Select 2 or 3 accounts above<br>to compare their followees</div></div>
+</div>
+
+<nav class="nav">
+  <a href="index.html">Network</a>
+  <a href="heatmap.html">Heatmap</a>
+  <a href="chord.html">Chord</a>
+  <a href="rankings.html">Rankings</a>
+  <a href="venn.html" class="active">Venn</a>
+  <a href="clusters.html">Clusters</a>
+  <a href="bubbles.html">Bubbles</a>
+</nav>
+
+<script>
+const COLORS = ['#7c6aff', '#ff6a9f', '#6affb8'];
+
+async function init() {
+  const resp = await fetch('followers.csv');
+  const text = await resp.text();
+  const lines = text.trim().split('\n').slice(1);
+
+  const hubFollowees = new Map();
+  for (const line of lines) {
+    const [name, follower] = line.split(',');
+    if (!name || !follower) continue;
+    if (!hubFollowees.has(follower)) hubFollowees.set(follower, new Set());
+    hubFollowees.get(follower).add(name);
+  }
+
+  const hubs = [...hubFollowees.keys()].sort();
+  const selected = [];
+
+  // Build picker
+  const picker = document.getElementById('picker');
+  for (const hub of hubs) {
+    const btn = document.createElement('button');
+    btn.className = 'pick-btn';
+    btn.textContent = hub;
+    btn.addEventListener('click', () => {
+      const idx = selected.indexOf(hub);
+      if (idx !== -1) {
+        selected.splice(idx, 1);
+        btn.classList.remove('selected');
+        btn.style.color = '';
+        btn.style.borderColor = '';
+      } else if (selected.length < 3) {
+        selected.push(hub);
+        btn.classList.add('selected');
+        btn.style.color = COLORS[selected.length - 1];
+        btn.style.borderColor = COLORS[selected.length - 1];
+      }
+      updateColors();
+      render();
+    });
+    picker.appendChild(btn);
+  }
+
+  function updateColors() {
+    picker.querySelectorAll('.pick-btn.selected').forEach((btn, i) => {
+      btn.style.color = COLORS[i];
+      btn.style.borderColor = COLORS[i];
+    });
+  }
+
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  const dpr = window.devicePixelRatio || 1;
+
+  function resizeCanvas() {
+    const container = canvas.parentElement;
+    const w = container.clientWidth;
+    const h = container.clientHeight;
+    canvas.width = w * dpr;
+    canvas.height = h * dpr;
+    canvas.style.width = w + 'px';
+    canvas.style.height = h + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return { w, h };
+  }
+
+  function render() {
+    const { w, h } = resizeCanvas();
+    ctx.clearRect(0, 0, w, h);
+
+    if (selected.length < 2) {
+      document.getElementById('lists').innerHTML = '<div class="empty-state">Select 2 or 3 accounts above<br>to compare their followees</div>';
+      return;
+    }
+
+    const sets = selected.map(s => hubFollowees.get(s));
+    const cx = w / 2;
+    const cy = h / 2;
+    const r = Math.min(w, h) * 0.22;
+
+    if (selected.length === 2) {
+      const offset = r * 0.55;
+      const positions = [
+        { x: cx - offset, y: cy },
+        { x: cx + offset, y: cy }
+      ];
+
+      // Draw circles
+      for (let i = 0; i < 2; i++) {
+        ctx.beginPath();
+        ctx.arc(positions[i].x, positions[i].y, r, 0, Math.PI * 2);
+        ctx.fillStyle = COLORS[i] + '15';
+        ctx.fill();
+        ctx.strokeStyle = COLORS[i] + '66';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+
+      // Compute sets
+      const both = new Set([...sets[0]].filter(x => sets[1].has(x)));
+      const onlyA = new Set([...sets[0]].filter(x => !sets[1].has(x)));
+      const onlyB = new Set([...sets[1]].filter(x => !sets[0].has(x)));
+
+      // Labels
+      ctx.font = '700 14px "Outfit", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = COLORS[0]; ctx.fillText(selected[0], positions[0].x - r * 0.3, cy - r - 20);
+      ctx.fillStyle = COLORS[1]; ctx.fillText(selected[1], positions[1].x + r * 0.3, cy - r - 20);
+
+      // Counts
+      ctx.font = '700 28px "Outfit", sans-serif';
+      ctx.fillStyle = COLORS[0] + 'cc'; ctx.fillText(onlyA.size, positions[0].x - r * 0.35, cy);
+      ctx.fillStyle = '#fff'; ctx.fillText(both.size, cx, cy);
+      ctx.fillStyle = COLORS[1] + 'cc'; ctx.fillText(onlyB.size, positions[1].x + r * 0.35, cy);
+
+      ctx.font = '400 10px "Space Mono", monospace';
+      ctx.fillStyle = '#706f82';
+      ctx.fillText('only', positions[0].x - r * 0.35, cy + 22);
+      ctx.fillText('shared', cx, cy + 22);
+      ctx.fillText('only', positions[1].x + r * 0.35, cy + 22);
+
+      // Lists
+      document.getElementById('lists').innerHTML = `
+        <div class="list-section">
+          <div class="list-title"><span style="color:${COLORS[0]}">&#9679;</span> Shared <span class="count">${both.size}</span></div>
+          ${[...both].sort().map(x => `<div class="list-item">${x}</div>`).join('')}
+        </div>
+        <div class="list-section">
+          <div class="list-title"><span style="color:${COLORS[0]}">&#9679;</span> Only ${selected[0]} <span class="count">${onlyA.size}</span></div>
+          ${[...onlyA].sort().slice(0, 30).map(x => `<div class="list-item">${x}</div>`).join('')}
+          ${onlyA.size > 30 ? `<div class="list-item" style="color:#504f62">+ ${onlyA.size - 30} more</div>` : ''}
+        </div>
+        <div class="list-section">
+          <div class="list-title"><span style="color:${COLORS[1]}">&#9679;</span> Only ${selected[1]} <span class="count">${onlyB.size}</span></div>
+          ${[...onlyB].sort().slice(0, 30).map(x => `<div class="list-item">${x}</div>`).join('')}
+          ${onlyB.size > 30 ? `<div class="list-item" style="color:#504f62">+ ${onlyB.size - 30} more</div>` : ''}
+        </div>
+      `;
+
+    } else if (selected.length === 3) {
+      const angleOff = -Math.PI / 2;
+      const offset = r * 0.45;
+      const positions = [0, 1, 2].map(i => ({
+        x: cx + Math.cos(angleOff + (i * Math.PI * 2) / 3) * offset,
+        y: cy + Math.sin(angleOff + (i * Math.PI * 2) / 3) * offset
+      }));
+
+      for (let i = 0; i < 3; i++) {
+        ctx.beginPath();
+        ctx.arc(positions[i].x, positions[i].y, r, 0, Math.PI * 2);
+        ctx.fillStyle = COLORS[i] + '12';
+        ctx.fill();
+        ctx.strokeStyle = COLORS[i] + '55';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+
+      const all3 = new Set([...sets[0]].filter(x => sets[1].has(x) && sets[2].has(x)));
+      const ab = new Set([...sets[0]].filter(x => sets[1].has(x) && !sets[2].has(x)));
+      const ac = new Set([...sets[0]].filter(x => !sets[1].has(x) && sets[2].has(x)));
+      const bc = new Set([...sets[1]].filter(x => !sets[0].has(x) && sets[2].has(x)));
+      const onlyA = new Set([...sets[0]].filter(x => !sets[1].has(x) && !sets[2].has(x)));
+      const onlyB = new Set([...sets[1]].filter(x => !sets[0].has(x) && !sets[2].has(x)));
+      const onlyC = new Set([...sets[2]].filter(x => !sets[0].has(x) && !sets[1].has(x)));
+
+      // Labels
+      ctx.font = '700 13px "Outfit", sans-serif';
+      ctx.textAlign = 'center';
+      for (let i = 0; i < 3; i++) {
+        const lx = cx + Math.cos(angleOff + (i * Math.PI * 2) / 3) * (r + offset + 10);
+        const ly = cy + Math.sin(angleOff + (i * Math.PI * 2) / 3) * (r + offset + 10);
+        ctx.fillStyle = COLORS[i];
+        ctx.fillText(selected[i], lx, ly);
+      }
+
+      // Center count
+      ctx.font = '700 24px "Outfit", sans-serif';
+      ctx.fillStyle = '#fff';
+      ctx.fillText(all3.size, cx, cy);
+      ctx.font = '400 9px "Space Mono", monospace';
+      ctx.fillStyle = '#706f82';
+      ctx.fillText('all three', cx, cy + 18);
+
+      // Lists
+      document.getElementById('lists').innerHTML = `
+        <div class="list-section">
+          <div class="list-title">All three <span class="count">${all3.size}</span></div>
+          ${[...all3].sort().map(x => `<div class="list-item">${x}</div>`).join('')}
+        </div>
+        <div class="list-section">
+          <div class="list-title"><span style="color:${COLORS[0]}">&#9679;</span><span style="color:${COLORS[1]}">&#9679;</span> ${selected[0]} & ${selected[1]} <span class="count">${ab.size}</span></div>
+          ${[...ab].sort().slice(0, 20).map(x => `<div class="list-item">${x}</div>`).join('')}
+          ${ab.size > 20 ? `<div class="list-item" style="color:#504f62">+ ${ab.size - 20} more</div>` : ''}
+        </div>
+        <div class="list-section">
+          <div class="list-title"><span style="color:${COLORS[0]}">&#9679;</span><span style="color:${COLORS[2]}">&#9679;</span> ${selected[0]} & ${selected[2]} <span class="count">${ac.size}</span></div>
+          ${[...ac].sort().slice(0, 20).map(x => `<div class="list-item">${x}</div>`).join('')}
+          ${ac.size > 20 ? `<div class="list-item" style="color:#504f62">+ ${ac.size - 20} more</div>` : ''}
+        </div>
+        <div class="list-section">
+          <div class="list-title"><span style="color:${COLORS[1]}">&#9679;</span><span style="color:${COLORS[2]}">&#9679;</span> ${selected[1]} & ${selected[2]} <span class="count">${bc.size}</span></div>
+          ${[...bc].sort().slice(0, 20).map(x => `<div class="list-item">${x}</div>`).join('')}
+          ${bc.size > 20 ? `<div class="list-item" style="color:#504f62">+ ${bc.size - 20} more</div>` : ''}
+        </div>
+      `;
+    }
+  }
+
+  window.addEventListener('resize', render);
+  document.getElementById('loading').classList.add('fade-out');
+}
+init();
+</script>
+</body>
+</html>

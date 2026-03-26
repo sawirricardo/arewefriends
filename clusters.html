@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>👥</text></svg>">
+<title>Are We Friends? — Similarity Clusters</title>
+<meta name="description" content="Dendrogram showing how tracked accounts cluster by follow similarity.">
+<meta name="author" content="Ricardo Sawir">
+<meta property="og:title" content="Are We Friends? — Similarity Clusters">
+<meta property="og:description" content="Dendrogram showing how tracked accounts cluster by follow similarity.">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Outfit:wght@300;400;600;800&display=swap');
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: #06060e; color: #e0dfe8; font-family: 'Outfit', sans-serif; overflow: hidden; height: 100vh; width: 100vw; }
+  body::before { content: ''; position: fixed; inset: 0; background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E"); pointer-events: none; z-index: 9999; opacity: 0.5; }
+  .header { position: fixed; top: 0; left: 0; right: 0; padding: 28px 36px; z-index: 100; display: flex; justify-content: space-between; align-items: flex-start; pointer-events: none; background: linear-gradient(to bottom, rgba(6,6,14,0.9) 0%, transparent 100%); }
+  .header h1 { font-weight: 800; font-size: 22px; letter-spacing: -0.5px; color: #fff; line-height: 1; }
+  .header h1 span { background: linear-gradient(135deg, #7c6aff, #ff6a9f); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+  .header .subtitle { font-family: 'Space Mono', monospace; font-size: 11px; color: #706f82; margin-top: 6px; letter-spacing: 0.5px; }
+  .nav { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 200; pointer-events: auto; display: flex; gap: 2px; background: rgba(12,12,24,0.85); backdrop-filter: blur(12px); border: 1px solid rgba(255,255,255,0.06); border-radius: 14px; padding: 4px; }
+  .nav a { font-family: 'Space Mono', monospace; font-size: 10px; color: #706f82; text-decoration: none; padding: 8px 14px; border-radius: 10px; transition: all 0.2s; white-space: nowrap; letter-spacing: 0.3px; }
+  .nav a:hover { color: #e0dfe8; background: rgba(255,255,255,0.04); }
+  .nav a.active { color: #fff; background: rgba(124,106,255,0.2); }
+  #chart-container { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; z-index: 1; }
+  canvas { cursor: default; }
+  .loading { position: fixed; inset: 0; background: #06060e; z-index: 10000; display: flex; flex-direction: column; align-items: center; justify-content: center; transition: opacity 0.6s ease; }
+  .loading.fade-out { opacity: 0; pointer-events: none; }
+  .loading-text { font-family: 'Space Mono', monospace; font-size: 13px; color: #706f82; letter-spacing: 2px; text-transform: uppercase; }
+  .loading-spinner { width: 32px; height: 32px; border: 2px solid rgba(124,106,255,0.15); border-top-color: #7c6aff; border-radius: 50%; animation: spin 0.8s linear infinite; margin-bottom: 16px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+
+<div class="loading" id="loading"><div class="loading-spinner"></div><div class="loading-text">Clustering accounts</div></div>
+
+<div class="header">
+  <div>
+    <h1>Are We <span>Friends</span>?</h1>
+    <div class="subtitle">Similarity dendrogram (Jaccard index) &middot; by <a href="https://x.com/RicardoSawir" target="_blank" rel="noopener" style="color:#706f82;text-decoration:none;border-bottom:1px solid rgba(255,255,255,0.15);transition:color 0.2s" onmouseover="this.style.color='#7c6aff'" onmouseout="this.style.color='#706f82'">Ricardo Sawir</a></div>
+  </div>
+</div>
+
+<div id="chart-container"><canvas id="canvas"></canvas></div>
+
+<nav class="nav">
+  <a href="index.html">Network</a>
+  <a href="heatmap.html">Heatmap</a>
+  <a href="chord.html">Chord</a>
+  <a href="rankings.html">Rankings</a>
+  <a href="venn.html">Venn</a>
+  <a href="clusters.html" class="active">Clusters</a>
+  <a href="bubbles.html">Bubbles</a>
+</nav>
+
+<script>
+const COLORS = [
+  '#7c6aff','#ff6a9f','#6affb8','#ffb86a','#6ac4ff',
+  '#ff6af0','#b8ff6a','#6affee','#ff6a6a','#c46aff',
+  '#6aff6a','#ffee6a','#6a8cff','#ff8c6a','#6affc4',
+  '#ff6ac4','#eeff6a','#6a6aff','#ff6aee','#8cff6a',
+  '#ffb8ee','#6ab8ff'
+];
+
+async function init() {
+  const resp = await fetch('followers.csv');
+  const text = await resp.text();
+  const lines = text.trim().split('\n').slice(1);
+
+  const hubFollowees = new Map();
+  for (const line of lines) {
+    const [name, follower] = line.split(',');
+    if (!name || !follower) continue;
+    if (!hubFollowees.has(follower)) hubFollowees.set(follower, new Set());
+    hubFollowees.get(follower).add(name);
+  }
+
+  const hubs = [...hubFollowees.keys()].sort();
+  const n = hubs.length;
+
+  // Jaccard distance matrix
+  function jaccard(a, b) {
+    let inter = 0;
+    for (const v of a) { if (b.has(v)) inter++; }
+    const union = a.size + b.size - inter;
+    return union === 0 ? 0 : 1 - inter / union;
+  }
+
+  const dist = [];
+  for (let i = 0; i < n; i++) {
+    dist[i] = [];
+    for (let j = 0; j < n; j++) {
+      dist[i][j] = i === j ? 0 : jaccard(hubFollowees.get(hubs[i]), hubFollowees.get(hubs[j]));
+    }
+  }
+
+  // Agglomerative clustering (average linkage)
+  const clusters = hubs.map((h, i) => ({ id: i, members: [i], node: { label: h, idx: i, y: 0, height: 0 } }));
+  const merges = [];
+  const active = new Set(clusters.map((_, i) => i));
+
+  while (active.size > 1) {
+    let minDist = Infinity, bestI = -1, bestJ = -1;
+    const activeArr = [...active];
+    for (let ai = 0; ai < activeArr.length; ai++) {
+      for (let aj = ai + 1; aj < activeArr.length; aj++) {
+        const ci = clusters[activeArr[ai]];
+        const cj = clusters[activeArr[aj]];
+        let sum = 0, count = 0;
+        for (const mi of ci.members) {
+          for (const mj of cj.members) {
+            sum += dist[mi][mj];
+            count++;
+          }
+        }
+        const avgDist = sum / count;
+        if (avgDist < minDist) {
+          minDist = avgDist;
+          bestI = activeArr[ai];
+          bestJ = activeArr[aj];
+        }
+      }
+    }
+
+    const newCluster = {
+      id: clusters.length,
+      members: [...clusters[bestI].members, ...clusters[bestJ].members],
+      node: {
+        left: clusters[bestI].node,
+        right: clusters[bestJ].node,
+        height: minDist
+      }
+    };
+    clusters.push(newCluster);
+    active.delete(bestI);
+    active.delete(bestJ);
+    active.add(newCluster.id);
+  }
+
+  const root = clusters[clusters.length - 1].node;
+
+  // Assign y positions (leaf ordering)
+  let leafIdx = 0;
+  function assignY(node) {
+    if (!node.left) {
+      node.y = leafIdx++;
+      return;
+    }
+    assignY(node.left);
+    assignY(node.right);
+    node.y = (node.left.y + node.right.y) / 2;
+  }
+  assignY(root);
+
+  // Draw
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  const dpr = window.devicePixelRatio || 1;
+  const W = Math.min(window.innerWidth - 40, 900);
+  const H = Math.min(window.innerHeight - 100, n * 32 + 60);
+  canvas.width = W * dpr;
+  canvas.height = H * dpr;
+  canvas.style.width = W + 'px';
+  canvas.style.height = H + 'px';
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  const labelW = 140;
+  const padTop = 30;
+  const padBot = 30;
+  const padRight = 40;
+  const treeW = W - labelW - padRight;
+  const treeH = H - padTop - padBot;
+  const maxHeight = root.height;
+
+  function xForHeight(h) {
+    return labelW + (1 - h / maxHeight) * treeW;
+  }
+  function yForLeaf(leafY) {
+    return padTop + (leafY / (n - 1)) * treeH;
+  }
+
+  // Assign cluster colors based on first split
+  const clusterColors = {};
+  function assignColors(node, color) {
+    if (!node.left) {
+      clusterColors[node.idx] = color;
+      return;
+    }
+    // At the top few levels, split colors
+    if (node === root) {
+      assignColors(node.left, '#7c6aff');
+      assignColors(node.right, '#ff6a9f');
+    } else {
+      assignColors(node.left, color);
+      assignColors(node.right, color);
+    }
+  }
+  assignColors(root, '#7c6aff');
+
+  function drawNode(node) {
+    const ny = yForLeaf(node.y);
+
+    if (!node.left) {
+      // Leaf
+      const lx = xForHeight(0);
+      const color = clusterColors[node.idx] || '#706f82';
+
+      // Dot
+      ctx.beginPath();
+      ctx.arc(lx, ny, 4, 0, Math.PI * 2);
+      ctx.fillStyle = color;
+      ctx.fill();
+
+      // Label
+      ctx.font = '600 11px "Space Mono", monospace';
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#e0dfe8';
+      ctx.fillText(node.label, lx - 12, ny);
+      return;
+    }
+
+    const nx = xForHeight(node.height);
+    const ly = yForLeaf(node.left.y);
+    const ry = yForLeaf(node.right.y);
+    const lx = xForHeight(node.left.height || 0);
+    const rx = xForHeight(node.right.height || 0);
+
+    // Vertical line
+    ctx.beginPath();
+    ctx.moveTo(nx, ly);
+    ctx.lineTo(nx, ry);
+    ctx.strokeStyle = 'rgba(124,106,255,0.25)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Horizontal lines
+    ctx.beginPath();
+    ctx.moveTo(nx, ly);
+    ctx.lineTo(lx, ly);
+    ctx.strokeStyle = 'rgba(124,106,255,0.25)';
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(nx, ry);
+    ctx.lineTo(rx, ry);
+    ctx.stroke();
+
+    // Distance label
+    ctx.font = '400 8px "Space Mono", monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
+    ctx.fillStyle = '#504f62';
+    ctx.fillText(node.height.toFixed(2), nx, Math.min(ly, ry) - 4);
+
+    drawNode(node.left);
+    drawNode(node.right);
+  }
+
+  // Axis
+  ctx.font = '400 9px "Space Mono", monospace';
+  ctx.fillStyle = '#504f62';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  for (let t = 0; t <= 1; t += 0.2) {
+    const x = xForHeight(t * maxHeight);
+    ctx.fillText((t * maxHeight).toFixed(2), x, H - 18);
+    ctx.beginPath();
+    ctx.moveTo(x, padTop - 5);
+    ctx.lineTo(x, H - padBot + 5);
+    ctx.strokeStyle = 'rgba(255,255,255,0.03)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+  ctx.fillText('Jaccard distance', W / 2, H - 5);
+
+  drawNode(root);
+
+  document.getElementById('loading').classList.add('fade-out');
+}
+init();
+</script>
+</body>
+</html>
